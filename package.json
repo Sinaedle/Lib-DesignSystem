@@ -24,7 +24,9 @@
   "scripts": {
     "build:lib": "vite build",
     "build:types": "tsc",
-    "build": "npm run build:lib && npm run build:types",
+    "generate": "node scripts/generate.mjs",
+    "generate:check": "node scripts/generate.mjs --check",
+    "build": "npm run generate:check && npm run build:lib && npm run build:types",
     "prepack": "npm run build",
     "prepare": "npm run build"
   },

@@ -31,6 +31,9 @@ export {
   onSystemThemeChange
 } from './color/systemTheme';
 export type { SystemTheme } from './color/systemTheme';
+// project tokens (design_tokens.json)
+export { defineDesignTokens } from './designTokens';
+export type { DesignTokensInput } from './designTokens';
 // radius
 export { radius, RADIUS_TOKENS } from './radius/radius';
 export type { RadiusToken } from './radius/radius';
