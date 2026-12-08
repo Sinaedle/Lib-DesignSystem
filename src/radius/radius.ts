@@ -1,5 +1,6 @@
-// Must stay in sync with the radius variables in src/styles/tokens.css
-export const RADIUS_TOKENS = ['4xs', '3xs', '2xs', 'xs', 's', 'm', 'l', 'xl', '2xl'] as const;
+import { RADIUS_TOKENS } from './constants';
+
+export { RADIUS_TOKENS };
 
 export type RadiusToken = typeof RADIUS_TOKENS[number];
 
