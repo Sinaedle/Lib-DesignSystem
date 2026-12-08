@@ -1,7 +1,7 @@
 name: sinaedle_design_system
 description: Flutter tokens (color, typography, radius) and Pretendard font of the Sinaedle design system. Generated from tokens/*.json, the same source as the web package.
 # The version is written by scripts/generate.mjs from package.json.
-version: 1.5.0
+version: 1.5.1
 publish_to: 'none'
 
 environment:
