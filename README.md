@@ -358,6 +358,7 @@ Pre-defined by the package:
 
 ```
 white, black             ← reversed in dark
+transparent              ← same in every theme (#00000000)
 grey05       – grey95    ← reversed in dark
 danger05     – danger95  ← reversed in dark
 success05    – success95 ← reversed in dark
@@ -710,6 +711,7 @@ Notes on the core colors:
 - `grey05` (and `danger05`, `success05`, ...) is the background shade of its scale.
 - `white`/`black` and the grey and state scales flip in dark mode (`white` is `#000000` in dark).
 - `whiteAlpha*`/`blackAlpha*` mean "N% white/black" and stay the same in every theme. Reversing them would turn subtle effects (e.g. `blackAlpha05` shadows) into strong ones. A fill that should flip between black and white belongs in the project tokens (e.g. `subtleFill`).
+- `transparent` is `#00000000` in every theme. On the web it is the same as the CSS keyword `transparent`; in Flutter it is `Colors.transparent`. It exists so code can use a token everywhere, e.g. a button's resting background (`var(--transparent)`, `colors.transparent`).
 
 ### Releasing
 
