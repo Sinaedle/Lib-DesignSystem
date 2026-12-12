@@ -272,7 +272,7 @@ const Map<String, String> coreDarkColors = {
   'textOnColor': '{grey95}',
   'textOnColorDisabled': '{whiteAlpha50}',
   'textOnWarning': '{grey95}',
-  'borderSubtle': '{grey90}',
+  'borderSubtle': '{grey80}',
   'borderFaint': '{whiteAlpha05}',
   'borderDefault': '{grey80}',
   'borderStrong': '{grey70}',
