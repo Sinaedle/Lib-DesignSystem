@@ -28,17 +28,13 @@ A product with both a web and a Flutter app keeps a copy of the same `design_tok
 ```json
 {
   "color": {
-    "light": {
+    "palette": {
       "main05": "#FFF5F2", "main10": "#FFE9E2", "...": "...", "main95": "#491500",
       "sub05": "#FDF6F6", "...": "...", "sub95": "#410F19",
-      "accent50": "#4AA8D4",
-      "subtleFill": "#0000000D"
+      "accent50": "#4AA8D4"
     },
-    "dark": {
-      "main05": "#491500", "...": "...",
-      "accent50": "#4AA8D4",
-      "subtleFill": "#FFFFFF0D"
-    }
+    "light": { "bgHighlight": "{main05}" },
+    "dark":  { "bgHighlight": "{main95}" }
   },
   "typography": {
     "display1": { "primitive": "72-ExtraBold" },
@@ -52,12 +48,44 @@ A product with both a web and a Flutter app keeps a copy of the same `design_tok
 
 ### color
 
-- `light` and `dark` are required. Any other key (e.g. `sepia`) is an extra theme that only lists what differs from `light`.
-- `light` must define the [required color tokens](#required-tokens-1) `main05`–`sub95`. Add any other token you need (`accent50`, `subtleFill`, ...).
+- `palette`: plain colors, the same in every theme (`main05` is one color). It must define the [required color tokens](#required-tokens-1) `main05`–`sub95`; add any other color you need (`accent50`). Values are hex only, no references.
+- `light` and `dark` (required): your own [semantic tokens](#semantic-tokens), which pick a palette color per theme (`bgHighlight` above). Components use semantic tokens. Both may be `{}` if the core semantic tokens are enough.
 - **`dark` must define exactly the same keys as `light`.** Otherwise a token would keep its light value in dark mode.
-- [Core color tokens](#default-tokens) (`white`, `grey05`–`grey95`, `danger05`, ...) are included automatically. List one only to override it.
-- Values are `#RRGGBB` or `#RRGGBBAA` (alpha last, e.g. `#0000000D` = black at 5%).
-- Keys are camelCase (`main05`, `subtleFill`): they become CSS variables (`--main05`) and Dart fields (`colors.main05`).
+- `light` and `dark` cannot redefine a palette color, yours or a [core](#default-tokens) one (`grey90`, `white`, ...): a palette color is the same in every theme. To add or change a color, use `palette`; to use a different color in one theme, change a semantic token:
+
+  | To | Where | Example |
+  |---|---|---|
+  | add a color | `palette` | `"accent50": "#4AA8D4"` |
+  | change a color, core ones included | `palette` | `"grey90": "#2A2A2A"` |
+  | use another color in one theme | `light` and `dark` | `"bgElevated": "{white}"` / `"{grey80}"` |
+  | add a role | `light` and `dark` | `"bgHighlight": "{main05}"` / `"{main95}"` |
+
+  Overriding a core semantic token follows the same rule as any token: list it in both `light` and `dark`.
+- Any other key (e.g. `sepia`) is an extra theme that only lists what differs from `light`. It may also replace palette colors (e.g. `"main50": "#B08A5C"`).
+- `palette` is optional for compatibility: without it, put the palette colors in both `light` and `dark`, with the same values.
+- [Core color tokens](#default-tokens) (`white`, `grey05`–`grey95`, `danger05`, ...) and [semantic tokens](#semantic-tokens) (`bgDefault`, `textDefault`, `bgBrand`, ...) are included automatically. List one only to override it: a core palette color in `palette`, a core semantic token in `light` and `dark`.
+- Values are `#RRGGBB` or `#RRGGBBAA` (alpha last, e.g. `#0000000D` = black at 5%), or a [reference](#references) `{token}`.
+- Keys are camelCase (`main05`, `bgHighlight`): they become CSS variables (`--main05`) and Dart fields (`colors.main05`).
+
+#### References
+
+A value `"{token}"` takes the color of another token of the **same theme**. Use it to name colors by role and pick a different palette color per theme:
+
+```json
+"color": {
+  "palette": { "main40": "#6ED2D0", "main50": "#3CAAAE", "...": "..." },
+  "light": { "bgHero": "{main50}", "bgHeroButton": "{bgHero}", "bgPromo": "{grey05}" },
+  "dark":  { "bgHero": "{main40}", "bgHeroButton": "{bgHero}", "bgPromo": "{grey90}" },
+  "sepia": { "main50": "#B08A5C" }
+}
+```
+
+- A reference can point to any token of the theme: palette, core tokens (`{grey05}`), [semantic tokens](#semantic-tokens) (`{bgBrand}`), and another reference (`bgHeroButton` → `bgHero` → `main40`).
+- It is resolved in the theme where it is used: a palette color is the same everywhere, but `{bgHero}` in `dark` is the `bgHero` of `dark`.
+- An extra theme inherits light's references, not their colors: above, `sepia` changes only `main50`, so its `bgHero` and `bgHeroButton` become `#B08A5C`.
+- Resolved when the tokens are created: CSS variables, `colors.*` and the generated Dart classes hold the final color. Changing a reference needs the same steps as changing a color (rebuild, rerun the generator).
+- A reference to an unknown token, or one that leads back to itself (`a` → `b` → `a`), is invalid.
+- `createColor` accepts references in TS maps too, and throws on an invalid one.
 
 ### typography
 
@@ -73,6 +101,7 @@ Web (`defineDesignTokens`) and Flutter (the generator) reject an invalid file wi
 ```
 Invalid design tokens:
   - color.dark: missing "accent90" (defined in light)
+  - color.light.primary: "{main99}" refers to an unknown token
   - typography.body1.primitive: unknown size 19
 ```
 
@@ -145,8 +174,8 @@ To upgrade, run the same command with a newer tag.
 
    <style scoped>
    .primary {
-     background: var(--main50);
-     color: var(--white);
+     background: var(--bgBrand);
+     color: var(--textOnColor);
      border-radius: var(--radius-m);
    }
    </style>
@@ -264,7 +293,8 @@ Theme-based color system. Define color maps per theme — values are injected as
 import { createColor } from '@sinaedle/design-system';
 import type { ColorMap } from '@sinaedle/design-system';
 
-const COLOR_LIGHT_MAP = {
+// Plain colors, the same in every theme.
+const COLOR_PALETTE = {
   main05: '#F2FBFB', main10: '#E6F7F7', main20: '#C0EDED', main30: '#9DE5E4',
   main40: '#6ED2D0', main50: '#3CAAAE', main60: '#2C8D8C', main70: '#236665',
   main80: '#114847', main90: '#0F302F', main95: '#081A1A',
@@ -273,14 +303,11 @@ const COLOR_LIGHT_MAP = {
   sub80: '#3F090C',  sub90: '#330709',  sub95: '#1F0405',
 } as const satisfies ColorMap;
 
-const COLOR_DARK_MAP = {
-  // same keys as light, different values
-  // ...
-} as const satisfies ColorMap;
-
 export const { cssVar, colors, themes, isTheme, getTheme, setTheme, onThemeChange } = createColor({
-  light: COLOR_LIGHT_MAP,
-  dark: COLOR_DARK_MAP,
+  palette: COLOR_PALETTE,
+  // Your semantic tokens, per theme. The core ones (bgDefault, textDefault, bgBrand, ...) are included.
+  light: { bgHighlight: '{main05}' },
+  dark: { bgHighlight: '{main95}' },
 });
 ```
 
@@ -300,6 +327,22 @@ getTheme()        // 'dark'             → current theme name
 - `setTheme` ignores unknown theme names at runtime and logs a warning.
 - `color-scheme` is set to `dark` for the `dark` theme, so native UI (scrollbars, form controls) follows it. Other themes use `light`.
 - `colors.*` values are fixed at the time of reading. Prefer `cssVar.*` in styles so they follow theme changes.
+
+#### Fixed Theme Area
+
+For an area that must keep one theme whatever the page theme (e.g. always light in dark mode), put the theme name as a class on its root element:
+
+```html
+<div class="light">  <!-- light even when <html class="dark"> -->
+  <PromoBanner />    <!-- var(--main50), cssVar.main50 here → light -->
+</div>
+```
+
+- Works with every theme: `class="light"`, `class="dark"`, `class="sepia"`, ... Areas can nest.
+- `color-scheme` follows the area too, so native UI (scrollbars, form controls) in it matches.
+- Only CSS variables follow the area. `colors.*` returns the page theme set by `setTheme`, so use `cssVar.*` in the area.
+- `setTheme` changes only the class on `<html>`; it does not touch these areas.
+- Do not use the theme names (`light`, `dark`, ...) as class names for anything else.
 
 #### Watching Theme Changes
 
@@ -354,80 +397,177 @@ sub05,  sub10,  sub20,  sub30,  sub40,  sub50,  sub60,  sub70,  sub80,  sub90,  
 
 #### Default Tokens
 
-Pre-defined by the package:
+Pre-defined by the package: the palette, and [semantic tokens](#semantic-tokens) on top of it.
 
 ```
-white, black             ← reversed in dark
-transparent              ← same in every theme (#00000000)
-grey05       – grey95    ← reversed in dark
-danger05     – danger95  ← reversed in dark
-success05    – success95 ← reversed in dark
-warning05    – warning95 ← reversed in dark
-info05       – info95    ← reversed in dark
-whiteAlpha05 – whiteAlpha90  ← same in every theme
-blackAlpha05 – blackAlpha90  ← same in every theme
+white, black, transparent (#00000000)
+grey05       – grey95
+danger05     – danger95
+success05    – success95
+warning05    – warning95
+info05       – info95
+whiteAlpha05 – whiteAlpha90
+blackAlpha05 – blackAlpha90
 ```
 
-Alpha tokens always mean "N% white/black", so shadows, dimmed backdrops and image overlays look the same in every theme. For a fill that should flip between black and white (e.g. a subtle background tint), add a custom token:
+A palette color is the same in every theme: `white` is `#FFFFFF`, `grey95` is `#1C1C1C`, in light and dark. Do not use them in components: a component colored `var(--white)` stays white in dark mode. Use the semantic tokens (`var(--bgDefault)`), which pick a different palette color per theme.
+
+Override any of them in your palette:
 
 ```ts
-// light
-subtleFill: '#0000000D',
-// dark
-subtleFill: '#FFFFFF0D',
-```
-
-Override any of them per theme:
-
-```ts
-const COLOR_LIGHT_MAP = {
+const COLOR_PALETTE = {
   // ...required tokens
-  grey05: '#F8F8F8',   // overrides package default
+  grey05: '#F8F8F8',   // overrides package default, in every theme
 } as const satisfies ColorMap;
 ```
 
+#### Semantic Tokens
+
+Also pre-defined: colors named by role. Use these in components instead of palette names (`grey05`, `main50`), so a theme can change what a role looks like without touching the components:
+
+```css
+.card   { background: var(--bgElevated); border: 1px solid var(--borderDefault); }
+.desc   { color: var(--textMuted); }
+.submit { background: var(--bgBrand); color: var(--textOnColor); }
+.submit:hover { background: var(--bgBrandHover); }
+```
+
+Each one is a [reference](#references) resolved with your tokens: `bgBrand` is `{main50}`, so it takes your `main50`. Override one like any core token, e.g. `"textOnColor": "{grey95}"` in both `light` and `dark` (each theme must list the same keys), or add your own semantic tokens next to them.
+
+| Token | light | dark | Use for |
+|---|---|---|---|
+| `bgDefault` | `{white}` | `{grey95}` | page background |
+| `bgSubtle` | `{grey05}` | `{whiteAlpha05}` | toast, chip, section |
+| `bgMuted` | `{grey10}` | `{whiteAlpha10}` | filled control, skeleton |
+| `bgMutedHover` | `{grey20}` | `{whiteAlpha20}` | neutral (bgMuted) button, hover |
+| `bgMutedPressed` | `{grey20}` | `{whiteAlpha20}` | neutral (bgMuted) button or chip, pressed |
+| `bgStrong` | `{grey20}` | `{grey80}` | skeleton, loading image, scrollbar thumb, track, drag handle |
+| `bgStronger` | `{grey30}` | `{grey70}` | toggle off, disabled black chip |
+| `bgStrongest` | `{grey40}` | `{grey60}` | scrollbar thumb while dragging |
+| `bgNeutral` | `{grey50}` | `{grey50}` | neutral dot, skeleton shimmer |
+| `bgElevated` | `{white}` | `{grey90}` | card, sheet, dialog |
+| `bgElevatedSubtle` | `{grey05}` | `{grey90}` | grey floating surface: toast, dropdown panel (opaque, unlike bgSubtle) |
+| `bgInverse` | `{grey90}` | `{grey10}` | black button, toast |
+| `bgInverseHover` | `{grey95}` | `{grey05}` | black button, hover |
+| `bgInversePressed` | `{grey95}` | `{grey05}` | black button, pressed |
+| `bgInverseStrong` | `{grey95}` | `{grey05}` | selected black chip, active tab indicator |
+| `bgDisabled` | `{grey10}` | `{whiteAlpha10}` | disabled control |
+| `bgOverlay` | `{blackAlpha50}` | `{blackAlpha70}` | dimmed backdrop behind a modal |
+| `bgHover` | `{grey05}` | `{whiteAlpha10}` | hover fill: list item, outlined grey button |
+| `bgPressed` | `{grey05}` | `{whiteAlpha10}` | pressed fill: list item, chip, outlined grey button |
+| `bgTintSubtle` | `{blackAlpha05}` | `{whiteAlpha05}` | translucent hover or tap tint over any surface |
+| `bgTint` | `{blackAlpha10}` | `{whiteAlpha10}` | translucent fill or hover that adapts to the surface below |
+| `textStrong` | `{grey95}` | `{grey05}` | titles |
+| `textDefault` | `{grey90}` | `{grey10}` | body text, item titles, labels |
+| `textSubtle` | `{grey80}` | `{grey30}` | subtitles, meta values |
+| `textMuted` | `{grey70}` | `{grey50}` | descriptions, helper messages |
+| `textAssistive` | `{grey60}` | `{grey70}` | captions, dates |
+| `textDisabled` | `{grey40}` | `{grey80}` | placeholders, disabled text |
+| `textHint` | `{grey50}` | `{grey70}` | hints, table headers, low-priority meta |
+| `textDisabledSubtle` | `{grey30}` | `{grey80}` | disabled input value and icons, disabled tab |
+| `textDisabledFaint` | `{grey20}` | `{grey90}` | disabled placeholder, disabled checkbox or radio label |
+| `textInverse` | `{white}` | `{grey95}` | text on bgInverse |
+| `textOnColor` | `{white}` | `{grey95}` | text and icons on bgBrand, bgDanger, bgSuccess, bgInfo |
+| `textOnColorDisabled` | `{grey05}` | `{whiteAlpha50}` | text on bgBrandDisabled |
+| `textOnWarning` | `{grey95}` | `{grey95}` | text and icons on bgWarning |
+| `borderSubtle` | `{grey10}` | `{grey90}` | cards, list dividers |
+| `borderFaint` | `{grey05}` | `{whiteAlpha05}` | faint card outline |
+| `borderDefault` | `{grey20}` | `{grey80}` | outlined buttons, chips |
+| `borderStrong` | `{grey30}` | `{grey70}` | inputs |
+| `borderControl` | `{grey50}` | `{grey60}` | checkbox and radio outline |
+| `borderInverse` | `{grey90}` | `{grey10}` | selected outlined black chip |
+| `borderTint` | `{blackAlpha10}` | `{whiteAlpha10}` | outline of a color swatch or user-colored chip |
+| `borderFocus` | `{main50}` | `{main50}` | focus ring |
+| `bgBrand` | `{main50}` | `{main50}` | primary button |
+| `bgBrandHover` | `{main60}` | `{main40}` | primary button, hover |
+| `bgBrandPressed` | `{main60}` | `{main40}` | primary button, pressed |
+| `bgBrandDisabled` | `{main30}` | `{main80}` | primary button, disabled |
+| `bgBrandSubtle` | `{main05}` | `{main95}` | selected item, brand badge |
+| `bgBrandSubtleHover` | `{main10}` | `{main90}` | outlined primary button, hover |
+| `bgBrandSubtlePressed` | `{main10}` | `{main90}` | outlined primary button, pressed |
+| `bgBrandMuted` | `{main10}` | `{main90}` | date range, selected neutral chip, brand status badge |
+| `textBrand` | `{main50}` | `{main50}` | links, brand text |
+| `textBrandStrong` | `{main60}` | `{main40}` | brand tag text |
+| `textBrandDisabled` | `{main30}` | `{main70}` | brand text, disabled |
+| `borderBrand` | `{main50}` | `{main50}` | outlined primary button, selected outline |
+| `borderBrandSubtle` | `{main30}` | `{main70}` | highlighted card outline |
+| `shadowSubtle` | `{blackAlpha05}` | `{blackAlpha20}` | card, dropdown shadow |
+| `shadowDefault` | `{blackAlpha10}` | `{blackAlpha40}` | floating element shadow |
+| `textDanger` | `{danger70}` | `{danger40}` | danger text |
+| `bgDanger` | `{danger60}` | `{danger50}` | danger button, solid background |
+| `bgDangerHover` | `{danger70}` | `{danger40}` | danger button, hover |
+| `bgDangerPressed` | `{danger70}` | `{danger40}` | danger button, pressed |
+| `bgDangerDisabled` | `{danger30}` | `{danger80}` | danger button, disabled |
+| `bgDangerSubtle` | `{danger05}` | `{danger95}` | danger banner, badge background |
+| `borderDanger` | `{danger70}` | `{danger40}` | danger input border |
+| `textDangerDisabled` | `{danger30}` | `{danger80}` | error message, disabled |
+| `borderDangerDisabled` | `{danger30}` | `{danger80}` | error input border, disabled |
+| `textSuccess` | `{success70}` | `{success40}` | success text |
+| `bgSuccess` | `{success60}` | `{success50}` | success button, solid background |
+| `bgSuccessSubtle` | `{success05}` | `{success95}` | success banner, badge background |
+| `borderSuccess` | `{success70}` | `{success40}` | success input border |
+| `textWarning` | `{warning80}` | `{warning40}` | warning text |
+| `bgWarning` | `{warning60}` | `{warning50}` | warning button, solid background |
+| `bgWarningSubtle` | `{warning05}` | `{warning95}` | warning banner, badge background |
+| `borderWarning` | `{warning70}` | `{warning40}` | warning input border |
+| `textInfo` | `{info70}` | `{info40}` | info text |
+| `bgInfo` | `{info60}` | `{info50}` | info button, solid background |
+| `bgInfoSubtle` | `{info05}` | `{info95}` | info banner, badge background |
+| `borderInfo` | `{info70}` | `{info40}` | info input border |
+
+The light mapping follows a designed product (Episode): five text steps from `textStrong` to `textAssistive`, `grey10` dividers, `grey30` input borders, `main50` for everything brand. Pressed states use the hover colors (`*Pressed` = `*Hover`) until the app defines its own; they are separate tokens so they can diverge later.
+
+How dark is mapped, following common dark-mode practice (Material, Primer, Atlassian), not yet reviewed by design:
+
+- Backgrounds: a dark grey page (`grey95`), not pure black. Raised surfaces (`bgElevated`) are lighter, and subtle fills are white tints (`whiteAlpha05`, `whiteAlpha10`) so they work on any dark surface. `bgInverse` turns light (`grey10`).
+- Text: the same five steps, from `grey05` down, keeping their order of contrast.
+- Brand: `main50` in both themes for fills, text and borders. Hover goes lighter in dark (`main40`); disabled and subtle fills use dark steps (`main80`, `main95`).
+- Status colors: one step lighter than in light (`danger40` text and border, `danger50` fill), so they keep their contrast on a dark background. Subtle fills use the darkest step (`*95`).
+- Solid fills get dark text in dark (`textOnColor` is `grey95`), as Material's `onPrimary` does.
+- Shadows and overlay are stronger (`blackAlpha40`, `blackAlpha70`) to stay visible on a dark page.
+
+Contrast with Episode's `main50` (`#FF6B35`): text steps go from 17:1 to 3:1 in light and 15.9:1 to 3.8:1 in dark; `textMuted` and stronger stay at 4.5:1 or more. In light, `main50` as text (`textBrand`) and white on `main50` (`textOnColor` on `bgBrand`) are 2.8:1, below 4.5:1 for small text: a design choice to keep in mind for long or small text.
+
 #### Adding Custom Tokens
 
-Extend `ColorMap` with extra token names. Both `light` and `dark` must define them:
+A new color goes in the palette, once. A new role goes in `light` and `dark`, which must both define it:
 
 ```ts
-const COLOR_LIGHT_MAP = {
+const COLOR_PALETTE = {
   // ...required tokens
-  accent: '#FF6B35',
-} as const satisfies ColorMap<'accent'>;
+  accent50: '#FF6B35',
+  accent40: '#FF8C5A',
+} as const satisfies ColorMap<'accent50' | 'accent40'>;
 
-const COLOR_DARK_MAP = {
-  // ...required tokens
-  accent: '#FF8C5A',
-} as const satisfies ColorMap<'accent'>;
+createColor({
+  palette: COLOR_PALETTE,
+  light: { bgAccent: '{accent50}' },
+  dark: { bgAccent: '{accent40}' },
+});
 
-// cssVar.accent, colors.accent available
+// cssVar.bgAccent, colors.bgAccent (and cssVar.accent50, ...) available
 ```
 
 #### Adding Extra Themes
 
-Any theme beyond `light` / `dark` is treated as a partial override on top of `light`. Only specify what differs:
+Any theme beyond `light` / `dark` is treated as a partial override on top of `light`. Only specify what differs, usually semantic tokens; an extra theme may also replace palette colors:
 
 ```ts
-import type { PartialColorMap } from '@sinaedle/design-system';
-
-const COLOR_SEPIA_MAP = {
-  main10: '#F4EFE6',
-  main20: '#E6D9C3',
-  // ...
-  grey05: '#3A2C1D',
-} as const satisfies PartialColorMap;
-
 export const colorSystem = createColor({
-  light: COLOR_LIGHT_MAP,
-  dark: COLOR_DARK_MAP,
-  sepia: COLOR_SEPIA_MAP,
+  palette: COLOR_PALETTE,
+  light: {},
+  dark: {},
+  sepia: {
+    bgDefault: '{main05}',   // semantic tokens
+    textDefault: '{main95}',
+    main10: '#F4EFE6',       // palette colors, in sepia only
+  },
 });
 
 colorSystem.setTheme('sepia');  // <html class="sepia">
 ```
 
-Unspecified tokens fall back to `light`. Use `PartialColorMap<'accent'>` if your custom tokens are involved.
+Unspecified tokens fall back to `light`.
 
 #### Type Helpers
 
@@ -443,7 +583,7 @@ type ColorKey  = ColorKeyOf<typeof colorSystem>;   // 'main05' | ... | 'accent'
 ```ts
 import { withAlpha, hexToRgb, hexToRgba } from '@sinaedle/design-system';
 
-withAlpha(cssVar.main50, 0.3)  // 'color-mix(in srgb, var(--main50) 30%, transparent)'
+withAlpha(cssVar.bgBrand, 0.3) // 'color-mix(in srgb, var(--bgBrand) 30%, transparent)'
 hexToRgb('#ffffff')            // 'rgb(255, 255, 255)'
 hexToRgba('#e3e3e3', 0.3)      // 'rgba(227, 227, 227, 0.3)'
 ```
@@ -483,9 +623,9 @@ The `flutter/` folder of this repository is the Dart package `sinaedle_design_sy
 
 - `SdsFont`: the bundled Pretendard font (Regular 400 – ExtraBold 800)
 - `SdsRadius`: radius tokens
-- the generator that turns your `design_tokens.json` into `AppColors` and `AppTypography`
+- the generator that turns your `design_tokens.json` into `AppColors`, `AppTypography` and `AppFixedColors`
 
-Requires Flutter 3.27 or later.
+Requires Flutter 3.47 or later. The generated file and the examples below import `package:material_ui/material_ui.dart`, which replaces the deprecated `package:flutter/material.dart`.
 
 ### Setup
 
@@ -494,6 +634,7 @@ Requires Flutter 3.27 or later.
 ```yaml
 # pubspec.yaml
 dependencies:
+  material_ui: ^1.13.0  # the generated file imports it
   sinaedle_design_system:
     git:
       url: https://github.com/Sinaedle/Lib-DesignSystem.git
@@ -528,7 +669,7 @@ dart run sinaedle_design_system:generate --output lib/app/theme/design_tokens.g.
 |---|---|---|
 | `--input <path>` | `design_tokens.json` | the project token file |
 | `--output <path>` | `lib/design_tokens.g.dart` | the generated Dart file |
-| `--prefix <Name>` | `App` | class names: `<Name>Colors`, `<Name>Typography` |
+| `--prefix <Name>` | `App` | class names: `<Name>Colors`, `<Name>Typography`, `<Name>FixedColors` |
 | `--check` | | do not write; exit 1 if the file is missing or out of date |
 
 Commit the generated file. Run the command again whenever:
@@ -545,12 +686,12 @@ Do not edit the generated file by hand: the next run overwrites it.
 Create a light and a dark `ThemeData` from the generated colors. Three things are required:
 
 - `fontFamily: SdsFont.family`: applies Pretendard to every text, Material widgets included.
-- `extensions: [colors]`: makes `AppColors.of(context)` return the colors of the current theme.
+- `extensions: [colors]`: makes `context.colors` (`AppColors.of(context)`) return the colors of the current theme.
 - a `ColorScheme` built from the tokens, so Material widgets (`FilledButton`, `TextField`, `AppBar`, ...) use your colors instead of Material defaults.
 
 ```dart
 // lib/app/theme/app_theme.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sinaedle_design_system/sinaedle_design_system.dart';
 
 import 'design_tokens.g.dart';
@@ -562,43 +703,41 @@ class AppTheme {
   static final ThemeData dark = _build(AppColors.dark, Brightness.dark);
 
   static ThemeData _build(AppColors c, Brightness brightness) {
-    // `white`/`black` and the grey scale flip in dark mode (`white` is #000000 in dark),
+    // Semantic tokens only: each picks a different palette color in light and dark,
     // so the same mapping works for both themes.
     final scheme = ColorScheme(
       brightness: brightness,
-      primary: c.main50,
-      onPrimary: c.white,
-      primaryContainer: c.main10,
-      onPrimaryContainer: c.main90,
-      secondary: c.sub50,
-      onSecondary: c.white,
-      secondaryContainer: c.sub10,
-      onSecondaryContainer: c.sub90,
-      error: c.danger70,
-      onError: c.white,
-      errorContainer: c.danger10,
-      onErrorContainer: c.danger90,
-      surface: c.white,
-      onSurface: c.grey95,
-      onSurfaceVariant: c.grey70,
-      surfaceContainerLowest: c.white,
-      surfaceContainerLow: c.grey05,
-      surfaceContainer: c.grey05,
-      surfaceContainerHigh: c.grey10,
-      surfaceContainerHighest: c.grey10,
-      outline: c.grey40,
-      outlineVariant: c.grey20,
-      shadow: c.staticBlack, // a project token: black in every theme
-      scrim: c.staticBlack,
-      inverseSurface: c.grey95,
-      onInverseSurface: c.white,
-      inversePrimary: c.main30,
+      primary: c.bgBrand,
+      onPrimary: c.textOnColor,
+      primaryContainer: c.bgBrandSubtle,
+      onPrimaryContainer: c.textBrand,
+      secondary: c.bgBrand,
+      onSecondary: c.textOnColor,
+      error: c.bgDanger,
+      onError: c.textOnColor,
+      errorContainer: c.bgDangerSubtle,
+      onErrorContainer: c.textDanger,
+      surface: c.bgDefault,
+      onSurface: c.textStrong,
+      onSurfaceVariant: c.textMuted,
+      surfaceContainerLowest: c.bgDefault,
+      surfaceContainerLow: c.bgDefault,
+      surfaceContainer: c.bgElevated,
+      surfaceContainerHigh: c.bgElevated,
+      surfaceContainerHighest: c.bgElevated,
+      outline: c.borderStrong,
+      outlineVariant: c.borderDefault,
+      shadow: c.black, // palette: black in every theme
+      scrim: c.black,
+      inverseSurface: c.bgInverse,
+      onInverseSurface: c.textInverse,
+      inversePrimary: c.textBrand,
     );
 
     return ThemeData(
       brightness: brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: c.white,
+      scaffoldBackgroundColor: c.bgDefault,
       fontFamily: SdsFont.family,
       extensions: [c],
     );
@@ -606,7 +745,7 @@ class AppTheme {
 }
 ```
 
-The mapping above matches a web app that uses `--white` as the page background, `--grey95` as the text color and `--main50` for primary buttons. Adjust it to your design, using only tokens. `staticBlack` is not a core token: define one in your project (`"staticBlack": "#000000"` in both `light` and `dark`) or use `Colors.black`.
+The mapping above matches the web [semantic tokens](#semantic-tokens): `--bgDefault` for the page, `--textDefault` for text, `--bgBrand` for primary buttons. `ColorScheme` takes opaque colors, so it uses `bgElevated` rather than `bgSubtle`/`bgMuted` (white tints in dark). Adjust it to your design, using semantic tokens only.
 
 #### 5. Register the themes
 
@@ -638,22 +777,39 @@ const Text('Title', style: AppTypography.heading1);
 #### Colors
 
 ```dart
-final colors = AppColors.of(context);
-
-Text('Error', style: AppTypography.caption1.copyWith(color: colors.danger70));
+Text('Error', style: AppTypography.caption1.copyWith(color: context.colors.textDanger));
 
 Container(
-  color: colors.grey05,
-  child: Icon(Icons.star, color: colors.main50),
+  color: context.colors.bgSubtle,
+  child: Icon(Icons.star, color: context.colors.textBrand),
 );
 
-// alpha, like withAlpha(cssVar.main50, 0.3) on the web
-colors.main50.withValues(alpha: 0.3);
+// alpha, like withAlpha(cssVar.bgBrand, 0.3) on the web
+context.colors.bgBrand.withValues(alpha: 0.3);
+
+// many tokens in one build: read once
+final colors = context.colors;
 ```
 
-- Every token, core and project, is a field of `AppColors`: `colors.grey95`, `colors.main50`, `colors.subtleFill`, ...
-- `AppColors.of(context)` returns the colors of the current theme and makes the widget rebuild when the theme changes. A widget that uses it cannot be `const`.
-- Avoid `AppColors.light.main50` in widgets: it ignores the current theme. Use it only where there is no `BuildContext` and the color must not change with the theme.
+- Every token, core and project, is a field of `AppColors`: `colors.textDefault`, `colors.bgBrand`, `colors.main50`, ... Use the [semantic tokens](#semantic-tokens) in widgets: palette colors (`colors.grey05`, `colors.main50`) are the same in every theme.
+- `context.colors` is a shorthand for `AppColors.of(context)` (a generated `BuildContext` extension, `AppColorsContext`). Both return the colors of the current theme and make the widget rebuild when the theme changes. A widget that uses them cannot be `const`.
+- The extension is generated next to `AppColors`, so it comes with the same import. With another `--prefix` it is `<Name>ColorsContext`, and the getter is still `colors`.
+- Avoid `AppColors.light.main50` in widgets: it ignores the current theme. Use it only where there is no `BuildContext` and the color must not change with the theme. For an area whose colors must not change, see [Fixed colors area](#fixed-colors-area).
+
+#### Fixed colors area
+
+For an area that must keep one theme whatever the app theme (e.g. always light in dark mode), wrap it with `AppFixedColors` (on the web, `<div class="light">`: see [Fixed Theme Area](#fixed-theme-area)). Inside it, `context.colors` (and `AppColors.of(context)`) returns the given colors, so the widgets in it need no change:
+
+```dart
+AppFixedColors(
+  colors: AppColors.light, // or AppColors.dark, AppColors.sepia, ...
+  child: const PromoBanner(), // context.colors here → light
+);
+```
+
+- Only the color tokens change. Material widgets in the area (`FilledButton`, `TextField`, ...) and the default text color still follow the app's `ColorScheme`. To fix those too, wrap with the full `ThemeData` instead: `Theme(data: AppTheme.light, child: ...)`.
+- Other `ThemeExtension`s of the app stay as they are.
+- The class is named after `--prefix`: `<Name>FixedColors`.
 
 #### Radius
 
@@ -672,7 +828,7 @@ An extra theme in `design_tokens.json` (e.g. `sepia`) becomes `AppColors.sepia`.
 | Symptom | Cause and fix |
 |---|---|
 | Text is not in Pretendard | `fontFamily` is `'Pretendard'`. Use `SdsFont.family`: fonts from a package are registered as `packages/sinaedle_design_system/Pretendard`. |
-| Colors stay light in dark mode | `extensions: [c]` is missing from one `ThemeData`, or a widget uses `AppColors.light` directly. Without the extension, `AppColors.of` falls back to `light` or `dark` by brightness. |
+| Colors stay light in dark mode | `extensions: [c]` is missing from one `ThemeData`, or a widget uses `AppColors.light` directly. Without the extension, `context.colors` (`AppColors.of`) falls back to `light` or `dark` by brightness. |
 | `dart run sinaedle_design_system:generate` cannot find the package | Run `flutter pub get` first, and run both at the project root (next to `pubspec.yaml`). |
 | `design_tokens.json is invalid` | The generator lists every problem. See [Validation](#validation). |
 | CI fails with `... is out of date` | Run the generator and commit the result. |
@@ -686,11 +842,12 @@ An extra theme in `design_tokens.json` (e.g. `sepia`) becomes `AppColors.sepia`.
 | `createColor(defineDesignTokens(json).color)` | `dart run sinaedle_design_system:generate` → `AppColors` |
 | `createTypography(defineDesignTokens(json).typography)` | `dart run sinaedle_design_system:generate` → `AppTypography` |
 | `:class="typo.heading1"` | `style: AppTypography.heading1` |
-| `var(--main50)`, `cssVar.main50` | `AppColors.of(context).main50` |
-| `colors.main50` (value now) | `AppColors.of(context).main50` |
+| `var(--textStrong)`, `cssVar.textStrong` | `context.colors.textStrong` |
+| `colors.textStrong` (value now) | `context.colors.textStrong` |
 | `withAlpha(cssVar.main50, 0.3)` | `colors.main50.withValues(alpha: 0.3)` |
 | `var(--radius-m)`, `radius.m` | `SdsRadius.m` |
 | `setTheme('dark')` | `MaterialApp(themeMode: ThemeMode.dark)` |
+| `<div class="light">` (fixed theme area) | `AppFixedColors(colors: AppColors.light, child: ...)` |
 | `getSystemTheme()`, `onSystemThemeChange` | `ThemeMode.system` (or `MediaQuery.platformBrightnessOf(context)`) |
 | `themes`, `isTheme(name)` | `AppColors.themes`, `AppColors.themes.containsKey(name)` |
 
@@ -708,9 +865,8 @@ It rewrites the generated files of both platforms: `src/color/constants.ts`, `sr
 
 Notes on the core colors:
 
-- `grey05` (and `danger05`, `success05`, ...) is the background shade of its scale.
-- `white`/`black` and the grey and state scales flip in dark mode (`white` is `#000000` in dark).
-- `whiteAlpha*`/`blackAlpha*` mean "N% white/black" and stay the same in every theme. Reversing them would turn subtle effects (e.g. `blackAlpha05` shadows) into strong ones. A fill that should flip between black and white belongs in the project tokens (e.g. `subtleFill`).
+- `palette` has one value per color, the same in every theme. `05` is the lightest step of a scale, `95` the darkest.
+- `semanticColor` maps each role to a palette color (or a required project token such as `main50`) per theme, as `{token}`. It may not refer to another semantic token. Light and dark must list the same keys. Check contrast when changing a mapping: text tokens should stay at 4.5:1 on their background.
 - `transparent` is `#00000000` in every theme. On the web it is the same as the CSS keyword `transparent`; in Flutter it is `Colors.transparent`. It exists so code can use a token everywhere, e.g. a button's resting background (`var(--transparent)`, `colors.transparent`).
 
 ### Releasing
