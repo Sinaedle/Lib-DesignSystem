@@ -1,32 +1,38 @@
-import { defaultDarkColors, defaultLightColors } from './constants'
+import { mergeThemes, resolveReferences } from './references'
 import { generateTokenColor } from './generateTokenCss'
 import { DefaultColorKey, RequiredColorTokens } from './tokens'
 
+type PaletteKeys<T> = T extends { palette: infer P } ? Extract<keyof P, string> : never;
+
+/**
+ * `palette` (optional) holds colors that are the same in every theme, e.g. `main05`–`sub95`.
+ * `light`, `dark` and extra themes hold what changes per theme, usually `{token}` references.
+ */
 export const createColor = <
   const Themes extends {
+    palette?: Record<string, string>;
     light: object;
     dark: Record<keyof Themes['light'], string>;
   } & {
-    [K in Exclude<keyof Themes, 'light' | 'dark'>]: Partial<Record<keyof Themes['light'], string>>;
+    [K in Exclude<keyof Themes, 'light' | 'dark' | 'palette'>]: Partial<Record<keyof Themes['light'] | PaletteKeys<Themes> | DefaultColorKey, string>>;
   },
 >(themes: Themes) => {
-  type ThemeName = Extract<keyof Themes, string>;
-  type Extra = Exclude<keyof Themes['light'], RequiredColorTokens | DefaultColorKey>;
+  type ThemeName = Exclude<Extract<keyof Themes, string>, 'palette'>;
+  type Extra = Exclude<keyof Themes['light'] | PaletteKeys<Themes>, RequiredColorTokens | DefaultColorKey>;
   type Keys = RequiredColorTokens | Extra | DefaultColorKey;
 
-  const lightResolved = { ...defaultLightColors, ...themes.light };
-  const darkResolved = { ...defaultDarkColors, ...themes.dark };
-
+  // Core defaults merged in, then `{token}` references replaced by their colors.
+  const raw = mergeThemes(themes);
   const merged = {} as Record<ThemeName, Record<string, string>>;
-  merged['light' as ThemeName] = lightResolved;
-  merged['dark' as ThemeName] = darkResolved;
-
-  for (const theme in themes) {
-    if (!Object.prototype.hasOwnProperty.call(themes, theme)) continue;
-    if (theme === 'light' || theme === 'dark') continue;
-
-    const key = theme as ThemeName;
-    merged[key] = { ...lightResolved, ...themes[key] };
+  const errors: string[] = [];
+  for (const theme of Object.keys(raw)) {
+    const own = (theme === 'light' || theme === 'dark' ? raw[theme] : (themes as Record<string, object>)[theme]) as object;
+    const result = resolveReferences(theme, raw[theme], own);
+    merged[theme as ThemeName] = result.colors;
+    errors.push(...result.errors);
+  }
+  if (errors.length) {
+    throw new Error(`[design-system] Invalid color references:\n  - ${errors.join('\n  - ')}`);
   }
 
   if (typeof document !== 'undefined') {
@@ -98,13 +104,19 @@ export const createColor = <
 const injectStyles = (
   merged: Record<string, Record<string, string>>
 ): void => {
+  // A theme class on any element fixes the theme of its subtree, e.g. <div class="light"> in dark mode:
+  // each theme defines every variable, and the nearest element that sets one wins.
+  // `light` comes first, so a theme class on <html> overrides :root.
+  const selectorOf = (name: string) => (name === 'light' ? ':root, .light' : `.${name}`);
   let css = '';
   for (const name in merged) {
-    const selector = name === 'light' ? ':root' : `.${name}`;
-    css += generateTokenColor(merged[name], selector);
+    css += generateTokenColor(merged[name], selectorOf(name));
   }
-  // Native UI (scrollbars, form controls) follows the theme. Extra themes inherit `light` from :root.
-  css += ':root {\n  color-scheme: light;\n}\n.dark {\n  color-scheme: dark;\n}\n';
+  // Native UI (scrollbars, form controls) follows the theme. Set on every theme, not inherited,
+  // so a fixed area (e.g. <div class="sepia"> inside .dark) gets its own.
+  const lightSchemes = Object.keys(merged).filter((name) => name !== 'dark').map(selectorOf);
+  css += `${lightSchemes.join(', ')} {\n  color-scheme: light;\n}\n`;
+  css += '.dark {\n  color-scheme: dark;\n}\n';
 
   let style = document.querySelector<HTMLStyleElement>(
     'style[data-design-system="color"]',

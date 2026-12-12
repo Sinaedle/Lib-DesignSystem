@@ -35,15 +35,36 @@ const fail = (msg) => errors.push(msg);
 const HEX = /^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 const IDENT = /^[a-z][A-Za-z0-9]*$/;
 
-const { light: coreLight, dark: coreDark } = core.color;
-for (const [name, map] of Object.entries(core.color)) {
+// Palette: one color per name, the same in every theme. What changes with the theme is which
+// palette color each semantic color refers to.
+const { palette } = core;
+for (const [k, v] of Object.entries(palette)) {
+  if (!IDENT.test(k)) fail(`palette: "${k}" must be a camelCase identifier`);
+  if (!HEX.test(v)) fail(`palette.${k}: "${v}" must be #RRGGBB or #RRGGBBAA`);
+}
+
+// Semantic colors: names by role, each a reference "{token}" to a palette token or a required
+// project token (main05, sub50, ...), chosen per theme. Not to another semantic color, so no cycles.
+const REFERENCE = /^\{([A-Za-z][A-Za-z0-9]*)\}$/;
+const { light: semanticLight, dark: semanticDark } = core.semanticColor;
+const referable = new Set([...Object.keys(palette), ...core.requiredColorTokens]);
+for (const [name, map] of Object.entries(core.semanticColor)) {
   for (const [k, v] of Object.entries(map)) {
-    if (!IDENT.test(k)) fail(`color.${name}: "${k}" must be a camelCase identifier`);
-    if (!HEX.test(v)) fail(`color.${name}.${k}: "${v}" must be #RRGGBB or #RRGGBBAA`);
+    if (!IDENT.test(k)) fail(`semanticColor.${name}: "${k}" must be a camelCase identifier`);
+    if (referable.has(k)) fail(`semanticColor.${name}: "${k}" is already a palette or required token`);
+    const target = REFERENCE.exec(v)?.[1];
+    if (!target || !referable.has(target)) {
+      fail(`semanticColor.${name}.${k}: "${v}" must be {token}, a palette or required token`);
+    }
   }
 }
-for (const k of Object.keys(coreLight)) if (!(k in coreDark)) fail(`color.dark: missing "${k}"`);
-for (const k of Object.keys(coreDark)) if (!(k in coreLight)) fail(`color.dark: unexpected "${k}"`);
+for (const k of Object.keys(semanticLight)) if (!(k in semanticDark)) fail(`semanticColor.dark: missing "${k}"`);
+for (const k of Object.keys(semanticDark)) if (!(k in semanticLight)) fail(`semanticColor.dark: unexpected "${k}"`);
+
+// Core colors: the palette, then the semantic colors. References are resolved with the project
+// tokens by createColor and the Flutter generator.
+const coreLight = { ...palette, ...semanticLight };
+const coreDark = { ...palette, ...semanticDark };
 
 const typo = core.typography;
 for (const size of typo.sizes) {
@@ -88,6 +109,9 @@ const dartRadiusName = (token) => token.replace(/^(\d)(.+)$/, '$2$1');
 // ─────────────────────────────────────────────
 emit('src/color/constants.ts', `${TS_HEADER}
 export const REQUIRED_COLOR_TOKENS = ${literal(core.requiredColorTokens)} as const;
+
+/** Core palette colors: the same in every theme, so a project changes them in \`palette\`, not in a theme. */
+export const CORE_PALETTE_TOKENS = ${literal(Object.keys(palette))} as const;
 
 export const defaultLightColors = ${literal(coreLight)} as const;
 
@@ -148,6 +172,9 @@ const Map<String, String> coreLightColors = ${dartStrMap(coreLight)};
 const Map<String, String> coreDarkColors = ${dartStrMap(coreDark)};
 
 const List<String> requiredColorTokens = ${literal(core.requiredColorTokens)};
+
+/// Core palette colors: the same in every theme, so a project changes them in \`palette\`, not in a theme.
+const List<String> corePaletteTokens = ${literal(Object.keys(palette))};
 
 const List<String> requiredTypoTokens = ${literal(typo.requiredTokens)};
 
