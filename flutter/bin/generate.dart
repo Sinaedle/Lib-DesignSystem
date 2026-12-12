@@ -10,7 +10,10 @@
 //
 // design_tokens.json:
 //   {
-//     "color": { "light": { "main05": "#FFF5F2", ... }, "dark": { ... }, "<extra theme>": { ... } },
+//     "color": {
+//       "palette": { "main05": "#FFF5F2", ... },            (optional) the same in every theme
+//       "light": { "bgHighlight": "{main05}", ... }, "dark": { ... }, "<extra theme>": { ... }
+//     },
 //     "typography": { "body1": { "primitive": "18-Medium", "lineHeight": "170%", "letterSpacing": "-1%" }, ... }
 //   }
 
@@ -58,12 +61,14 @@ void main(List<String> args) {
 class _Tokens {
   _Tokens(this.colorThemes, this.typography);
 
-  /// theme name → token → hex. Always has light and dark, light first.
+  /// theme name → token → hex, merged with the core tokens and with every `{token}` resolved.
+  /// Always has light and dark, light first, then extra themes.
   final Map<String, Map<String, String>> colorThemes;
   final Map<String, Map<String, Object?>> typography;
 }
 
 final _hex = RegExp(r'^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$');
+final _reference = RegExp(r'^\{([A-Za-z][A-Za-z0-9]*)\}$');
 final _ident = RegExp(r'^[a-z][A-Za-z0-9]*$');
 const _reserved = {
   'assert', 'break', 'case', 'catch', 'class', 'const', 'continue', 'default', 'do', 'else', 'enum',
@@ -101,8 +106,10 @@ _Tokens _validate(Object? json, String source) {
     for (final token in map.entries) {
       checkIdent('color.$name', token.key);
       final value = token.value;
-      if (value is! String || !_hex.hasMatch(value)) {
-        fail('color.$name.${token.key}: "$value" must be #RRGGBB or #RRGGBBAA');
+      if (name == 'palette' && (value is! String || !_hex.hasMatch(value))) {
+        fail('color.palette.${token.key}: "$value" must be #RRGGBB or #RRGGBBAA');
+      } else if (value is! String || !(_hex.hasMatch(value) || _reference.hasMatch(value))) {
+        fail('color.$name.${token.key}: "$value" must be #RRGGBB, #RRGGBBAA or {token}');
       } else {
         resolved[token.key] = value;
       }
@@ -110,13 +117,24 @@ _Tokens _validate(Object? json, String source) {
     themes[name] = resolved;
   }
 
+  // The palette: colors that are the same in every theme. Not a theme itself.
+  final palette = themes.remove('palette') ?? const <String, String>{};
   final light = themes['light'];
   final dark = themes['dark'];
   if (light == null || dark == null) {
     fail('color: needs "light" and "dark"');
   } else {
     for (final key in requiredColorTokens) {
-      if (!light.containsKey(key)) fail('color.light: missing required "$key"');
+      if (!light.containsKey(key) && !palette.containsKey(key)) {
+        fail('color.light: missing required "$key" (in palette or light)');
+      }
+    }
+    for (final theme in const ['light', 'dark']) {
+      for (final key in themes[theme]!.keys) {
+        if (palette.containsKey(key) || corePaletteTokens.contains(key)) {
+          fail('color.$theme.$key: a palette color; set it in "palette", the same in every theme');
+        }
+      }
     }
     // Dark must define every light key, or a token silently keeps its light value in dark mode.
     for (final key in light.keys) {
@@ -128,7 +146,7 @@ _Tokens _validate(Object? json, String source) {
     for (final theme in themes.entries) {
       if (theme.key == 'light' || theme.key == 'dark') continue;
       for (final key in theme.value.keys) {
-        if (!light.containsKey(key) && !coreLightColors.containsKey(key)) {
+        if (!light.containsKey(key) && !palette.containsKey(key) && !coreLightColors.containsKey(key)) {
           fail('color.${theme.key}: "$key" is not defined in light');
         }
       }
@@ -170,16 +188,74 @@ _Tokens _validate(Object? json, String source) {
     typo[entry.key] = spec;
   }
 
-  if (errors.isNotEmpty) _exit('$source is invalid:\n  - ${errors.join('\n  - ')}');
+  // References, once the values are well-formed: unknown tokens and cycles.
+  // Same merge as the web createColor: core defaults, then the project; extra themes start from
+  // light before resolving, so an inherited "{main50}" becomes the extra theme's own main50.
+  // Light first, dark second, then extra themes, as the web createColor orders them.
+  final resolved = <String, Map<String, String>>{};
+  if (errors.isEmpty) {
+    final rawLight = {...coreLightColors, ...palette, ...themes['light']!};
+    final raw = <String, Map<String, String>>{
+      'light': rawLight,
+      'dark': {...coreDarkColors, ...palette, ...themes['dark']!},
+      for (final e in themes.entries)
+        if (e.key != 'light' && e.key != 'dark') e.key: {...rawLight, ...e.value},
+    };
+    for (final e in raw.entries) {
+      final own = (e.key == 'light' || e.key == 'dark' ? e.value : themes[e.key]!).keys.toSet();
+      resolved[e.key] = _resolveReferences(e.key, e.value, own, fail);
+    }
+  }
 
-  // light first, dark second, then extra themes, as the web createColor orders them.
-  final ordered = <String, Map<String, String>>{
-    'light': themes['light']!,
-    'dark': themes['dark']!,
-    for (final e in themes.entries)
-      if (e.key != 'light' && e.key != 'dark') e.key: e.value,
-  };
-  return _Tokens(ordered, typo);
+  if (errors.isNotEmpty) _exit('$source is invalid:\n  - ${errors.join('\n  - ')}');
+  return _Tokens(resolved, typo);
+}
+
+/// Replaces every `{token}` of one merged theme by the color it leads to, following chains.
+/// Errors are reported only for the keys in [own] (the tokens the theme itself defines), so a
+/// mistake inherited by an extra theme is reported once, at its source.
+Map<String, String> _resolveReferences(
+  String theme,
+  Map<String, String> merged,
+  Set<String> own,
+  void Function(String) fail,
+) {
+  final colors = <String, String>{};
+  final failed = <String>{};
+  void report(String key, String message) {
+    if (own.contains(key)) fail('color.$theme.$key: $message');
+  }
+
+  String? resolve(String key, List<String> path) {
+    if (colors.containsKey(key)) return colors[key];
+    if (failed.contains(key)) return null;
+    final target = _reference.firstMatch(merged[key]!)?.group(1);
+    if (target == null) return colors[key] = merged[key]!;
+
+    if (path.contains(target)) {
+      final cycle = [...path.sublist(path.indexOf(target)), target];
+      failed.addAll(cycle);
+      final culprit = cycle.firstWhere(own.contains, orElse: () => key);
+      report(culprit, 'circular reference ${cycle.map((k) => '{$k}').join(' → ')}');
+      return null;
+    }
+    if (!merged.containsKey(target)) {
+      failed.add(key);
+      report(key, '"{$target}" refers to an unknown token');
+      return null;
+    }
+    final value = resolve(target, [...path, target]);
+    if (value == null) {
+      failed.add(key);
+      return null;
+    }
+    return colors[key] = value;
+  }
+
+  for (final key in merged.keys) {
+    resolve(key, [key]);
+  }
+  return colors;
 }
 
 num? _percent(Object? value) => switch (value) {
@@ -194,16 +270,10 @@ num? _percent(Object? value) => switch (value) {
 String _generate(_Tokens tokens, {required String prefix, required String source}) {
   final colors = '${prefix}Colors';
   final typography = '${prefix}Typography';
+  final fixedColors = '${prefix}FixedColors';
 
-  // Same merge as the web createColor: core defaults, then the project; extra themes start from resolved light.
-  final resolvedLight = {...coreLightColors, ...tokens.colorThemes['light']!};
-  final resolved = <String, Map<String, String>>{
-    'light': resolvedLight,
-    'dark': {...coreDarkColors, ...tokens.colorThemes['dark']!},
-    for (final e in tokens.colorThemes.entries)
-      if (e.key != 'light' && e.key != 'dark') e.key: {...resolvedLight, ...e.value},
-  };
-  final keys = resolvedLight.keys.toList();
+  final resolved = tokens.colorThemes;
+  final keys = resolved['light']!.keys.toList();
 
   String dartColor(String hex) {
     final h = hex.substring(1).toUpperCase();
@@ -238,7 +308,7 @@ String _generate(_Tokens tokens, {required String prefix, required String source
     ..writeln('// AUTO-GENERATED from $source by `dart run sinaedle_design_system:generate`. Do not edit.')
     ..writeln('// ignore_for_file: lines_longer_than_80_chars')
     ..writeln()
-    ..writeln("import 'package:flutter/material.dart';")
+    ..writeln("import 'package:material_ui/material_ui.dart';")
     ..writeln("import 'package:sinaedle_design_system/sinaedle_design_system.dart';")
     ..writeln()
     ..writeln('/// Color tokens: the core tokens of sinaedle_design_system merged with')
@@ -277,6 +347,37 @@ String _generate(_Tokens tokens, {required String prefix, required String source
     ..writeln('    if (other is! $colors) return this;')
     ..writeln('    return $colors(')
     ..writeln(keys.map((k) => '      $k: Color.lerp($k, other.$k, t)!,').join('\n'))
+    ..writeln('    );')
+    ..writeln('  }')
+    ..writeln('}')
+    ..writeln()
+    ..writeln('/// Shorthand for [$colors.of]: `context.colors.textStrong`.')
+    ..writeln('extension ${colors}Context on BuildContext {')
+    ..writeln('  $colors get colors => $colors.of(this);')
+    ..writeln('}')
+    ..writeln()
+    ..writeln('/// Fixes the colors of a subtree, whatever the app theme: inside [child],')
+    ..writeln('/// `$colors.of(context)` returns [colors]. For an area that must stay light')
+    ..writeln('/// in dark mode: `$fixedColors(colors: $colors.light, child: ...)`.')
+    ..writeln('///')
+    ..writeln('/// Only the color tokens change. Material widgets inside still use the')
+    ..writeln('/// app\'s ColorScheme; to fix those too, wrap with a `Theme` of a full')
+    ..writeln('/// ThemeData instead, e.g. `Theme(data: AppTheme.light, child: ...)`.')
+    ..writeln('class $fixedColors extends StatelessWidget {')
+    ..writeln('  const $fixedColors({super.key, required this.colors, required this.child});')
+    ..writeln()
+    ..writeln('  /// The colors to use, e.g. `$colors.light`.')
+    ..writeln('  final $colors colors;')
+    ..writeln()
+    ..writeln('  final Widget child;')
+    ..writeln()
+    ..writeln('  @override')
+    ..writeln('  Widget build(BuildContext context) {')
+    ..writeln('    final theme = Theme.of(context);')
+    ..writeln('    return Theme(')
+    ..writeln('      // Keeps the other extensions; a later entry of the same type replaces the earlier.')
+    ..writeln('      data: theme.copyWith(extensions: [...theme.extensions.values, colors]),')
+    ..writeln('      child: child,')
     ..writeln('    );')
     ..writeln('  }')
     ..writeln('}')
