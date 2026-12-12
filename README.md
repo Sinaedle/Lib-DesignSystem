@@ -861,7 +861,7 @@ Shared values live in `tokens/core.json`. After editing it, run:
 npm run generate
 ```
 
-It rewrites the generated files of both platforms: `src/color/constants.ts`, `src/typography/constants.ts`, `src/radius/constants.ts`, `src/styles/tokens.css`, `flutter/lib/src/generated/*.dart`. Do not edit those by hand. `npm run build` runs `npm run generate:check` first and fails if any of them is out of date.
+It rewrites the generated files of both platforms: `src/color/constants.ts`, `src/typography/constants.ts`, `src/radius/constants.ts`, `src/styles/tokens.css`, `flutter/lib/src/generated/*.dart`. Do not edit those by hand. `npm run build` runs `npm run generate:check` first and fails if any of them is out of date. `npm install` also runs the build (`prepare`), so it fails the same way until you run `npm run generate`.
 
 Notes on the core colors:
 
